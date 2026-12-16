@@ -1,0 +1,979 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Aviator — Provably Fair Crash Game</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+<style>
+  * { box-sizing: border-box; user-select: none; -webkit-tap-highlight-color: transparent; }
+  body {
+    margin: 0;
+    background: #09090b;
+    color: #fff;
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif;
+    font-variant-numeric: tabular-nums;
+    overflow-x: hidden;
+  }
+  .hidden { display: none !important; }
+  .hide-scrollbar::-webkit-scrollbar { display: none; }
+  .hide-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+  /* Spribe Aviator Buttons */
+  .av-btn-bet {
+    background: linear-gradient(180deg, #2fb344 0%, #238c34 100%);
+    border: 1px solid rgba(134, 239, 172, 0.55);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.25), 0 6px 18px rgba(35, 140, 52, 0.35);
+  }
+  .av-btn-bet:hover { filter: brightness(1.07); }
+
+  .av-btn-cancel {
+    background: linear-gradient(180deg, #e07a16 0%, #b45309 100%);
+    border: 1px solid rgba(253, 224, 71, 0.55);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.25), 0 6px 18px rgba(180, 83, 9, 0.35);
+  }
+
+  .av-btn-cashout {
+    background: linear-gradient(180deg, #f43f5e 0%, #be123c 100%);
+    border: 1px solid rgba(254, 205, 211, 0.65);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.25), 0 6px 22px rgba(225, 29, 72, 0.45);
+  }
+
+  /* Stage Radial & Sunburst Rays */
+  .aviator-rays {
+    background: repeating-conic-gradient(from 0deg at 0% 100%, rgba(255, 255, 255, 0.03) 0deg 7deg, transparent 7deg 18deg);
+  }
+  @keyframes rotateRays { to { transform: rotate(360deg); } }
+  .rays-animate { animation: rotateRays 40s linear infinite; transform-origin: 0% 100%; }
+
+  /* Propeller & Splash */
+  @keyframes spinProp { 0%, 100% { transform: scaleY(1); } 50% { transform: scaleY(0.12); } }
+  .propeller-spin { animation: spinProp 0.07s linear infinite; transform-origin: center; }
+
+  @keyframes dotPulse { 0%, 100% { transform: scale(0.8); opacity: 0.4; } 50% { transform: scale(1.35); opacity: 1; } }
+  .spribe-dot-1 { animation: dotPulse 1s infinite ease-in-out; }
+  .spribe-dot-2 { animation: dotPulse 1s infinite ease-in-out 0.25s; }
+
+  @keyframes toastPop {
+    0% { transform: translate(-50%, -18px) scale(0.95); opacity: 0; }
+    12% { transform: translate(-50%, 0) scale(1); opacity: 1; }
+    88% { transform: translate(-50%, 0) scale(1); opacity: 1; }
+    100% { transform: translate(-50%, -15px) scale(0.96); opacity: 0; }
+  }
+  .win-toast { animation: toastPop 2.5s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+
+  /* Multiplier Tier Colors */
+  .tier-blue { color: #34b4ff; background: rgba(52, 180, 255, 0.12); border: 1px solid rgba(52, 180, 255, 0.22); }
+  .tier-purple { color: #c084fc; background: rgba(192, 132, 252, 0.14); border: 1px solid rgba(192, 132, 252, 0.25); }
+  .tier-pink { color: #f472b6; background: rgba(244, 114, 182, 0.15); border: 1px solid rgba(244, 114, 182, 0.28); }
+</style>
+</head>
+<body>
+
+<!-- DEMO LAUNCHER -->
+<div id="demo-home" class="min-h-screen flex flex-col items-center justify-center p-6 text-center bg-[#09090b]">
+  <div class="text-4xl font-black italic text-[#e11d48] tracking-tight mb-1">Aviator</div>
+  <p class="text-gray-400 text-xs uppercase tracking-widest mb-2">Connected to Cloudflare Worker</p>
+  <p class="text-[11px] text-emerald-400 mb-5 break-all">https://aviator.sathsaratechnic2006.workers.dev</p>
+  <div class="bg-[#16171a] border border-white/10 px-6 py-3.5 rounded-2xl mb-6">
+    <span class="text-[11px] text-gray-400 block">Demo Balance</span>
+    <strong id="demo-balance" class="text-xl text-[#22c55e] font-extrabold">10,000.00 LKR</strong>
+  </div>
+  <button onclick="openAviatorGame()" class="bg-[#e11d48] hover:bg-[#be123c] px-9 py-3.5 rounded-xl font-extrabold text-sm tracking-wider shadow-lg shadow-rose-600/30 transition active:scale-95">
+    OPEN AVIATOR
+  </button>
+</div>
+
+<!-- ==================== AVIATOR SCREEN ==================== -->
+<section class="hidden w-full bg-[#0e0e10] text-white min-h-screen relative max-w-2xl mx-auto shadow-2xl border-x border-white/5" id="screen-aviator">
+
+  <!-- STAGE 1: SPRIBE SPLASH -->
+  <div class="min-h-screen bg-black flex flex-col items-center justify-center px-6 text-center" id="aviator-splash-spribe">
+    <p class="text-[11px] tracking-[0.25em] text-gray-400 uppercase font-semibold mb-2">POWERED BY</p>
+    <span class="text-3xl font-black tracking-widest text-white">SPRIBE</span>
+    <p class="text-[10px] tracking-[0.22em] text-gray-500 uppercase mt-1">INNOVATIVE ENTERTAINMENT</p>
+    <div class="flex items-center space-x-2.5 mt-5">
+      <span class="w-2.5 h-2.5 rounded-full bg-[#e11d48] spribe-dot-1"></span>
+      <span class="w-3 h-3 rounded-full bg-rose-500 spribe-dot-2"></span>
+    </div>
+  </div>
+
+  <!-- STAGE 2: CONNECTION SCREEN -->
+  <div class="hidden min-h-screen bg-black flex flex-col items-center justify-center px-6 text-center" id="aviator-splash-connection">
+    <div class="w-8 h-8 border-2 border-[#e11d48] border-t-transparent rounded-full animate-spin mb-3"></div>
+    <p class="text-xs font-semibold text-gray-300 tracking-widest uppercase">Connecting to Worker...</p>
+  </div>
+
+  <!-- STAGE 3: ACTIVE AVIATOR UI -->
+  <div class="hidden pb-6 relative" id="aviator-active-ui">
+
+    <!-- CASH OUT TOAST POPUP -->
+    <div id="av-toast-container" class="fixed top-14 left-1/2 z-50 pointer-events-none space-y-2 w-full max-w-xs px-3"></div>
+
+    <!-- TOP HEADER BAR -->
+    <div class="bg-[#16171a] px-3 py-2 flex items-center justify-between border-b border-white/10">
+      <div class="flex items-center space-x-2">
+        <button class="text-gray-400 hover:text-white bg-[#222429] hover:bg-[#2c2f36] w-7 h-7 rounded-full flex items-center justify-center transition text-xs" onclick="exitAviatorToHome()" title="Back">
+          <i class="fas fa-arrow-left"></i>
+        </button>
+        <span class="text-2xl font-black italic text-[#e11d48] tracking-tighter leading-none">Aviator</span>
+      </div>
+
+      <div class="flex items-center space-x-2.5">
+        <div class="bg-[#101114] border border-white/10 px-3 py-1 rounded-full flex items-center space-x-1.5">
+          <span class="text-sm font-extrabold text-[#22c55e]" id="aviator-top-bal">10,000.00</span>
+          <span class="text-[10px] font-bold text-gray-400">LKR</span>
+        </div>
+        <button class="text-gray-300 hover:text-white bg-[#222429] w-7 h-7 rounded-full flex items-center justify-center text-xs" onclick="toggleAviatorMenu()">
+          <i class="fas fa-bars"></i>
+        </button>
+      </div>
+    </div>
+
+    <!-- TOP MULTIPLIER HISTORY BAR -->
+    <div class="bg-[#121316] px-2.5 py-1.5 flex items-center justify-between border-b border-white/5">
+      <div class="flex items-center space-x-1.5 overflow-x-auto hide-scrollbar pr-2" id="aviator-history-chips">
+        <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold shrink-0 tier-blue">1.18x</span>
+        <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold shrink-0 tier-purple">3.45x</span>
+        <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold shrink-0 tier-blue">1.09x</span>
+        <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold shrink-0 tier-pink">14.20x</span>
+        <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold shrink-0 tier-purple">2.41x</span>
+        <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold shrink-0 tier-blue">1.44x</span>
+        <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold shrink-0 tier-blue">1.27x</span>
+      </div>
+      <button onclick="toggleHistoryExpand()" class="text-gray-400 hover:text-white bg-[#1e2026] px-2 py-0.5 rounded-full text-[10px] shrink-0" title="History">
+        <i class="fas fa-history"></i>
+      </button>
+    </div>
+
+    <!-- EXPANDABLE HISTORY PANEL -->
+    <div id="av-history-drawer" class="hidden bg-[#16171a] border-b border-white/10 p-3">
+      <div class="flex items-center justify-between text-[11px] text-gray-400 mb-2">
+        <span class="font-bold uppercase tracking-wider">Round History</span>
+        <button onclick="toggleHistoryExpand()" class="text-gray-400 hover:text-white"><i class="fas fa-times"></i></button>
+      </div>
+      <div id="av-history-grid" class="flex flex-wrap gap-1.5"></div>
+    </div>
+
+    <!-- DROPDOWN MENU -->
+    <div class="hidden absolute right-2.5 top-11 w-64 bg-[#202227] rounded-xl shadow-2xl border border-white/15 z-50 overflow-hidden text-xs" id="aviator-dropdown-menu">
+      <div class="p-3 bg-[#17181c] flex items-center justify-between border-b border-white/10">
+        <div class="flex items-center space-x-2">
+          <div class="w-8 h-8 rounded-full bg-[#e11d48]/20 border border-[#e11d48]/50 flex items-center justify-center text-rose-400">
+            <i class="fas fa-user-astronaut"></i>
+          </div>
+          <div>
+            <span class="font-bold text-white block" id="aviator-menu-userid">Player_9482</span>
+            <span class="text-[10px] text-emerald-400" id="av-sync-status">● Worker Synced</span>
+          </div>
+        </div>
+      </div>
+      <div class="divide-y divide-white/10">
+        <div class="px-3.5 py-2.5 flex items-center justify-between">
+          <span class="flex items-center space-x-2.5 text-gray-200"><i class="fas fa-volume-up text-gray-400 w-4"></i><span>Sound</span></span>
+          <input id="av-sound-toggle" checked class="w-4 h-4 accent-[#22c55e] cursor-pointer" type="checkbox"/>
+        </div>
+        <button class="w-full px-3.5 py-2.5 flex items-center space-x-2.5 text-gray-200 hover:bg-white/5 text-left" onclick="toggleAviatorMenu(); openAviatorHistoryModal()">
+          <i class="fas fa-history text-gray-400 w-4"></i><span>My Bet History</span>
+        </button>
+        <button class="w-full px-3.5 py-2.5 flex items-center space-x-2.5 text-gray-200 hover:bg-white/5 text-left" onclick="toggleAviatorMenu(); openProvablyFairModal()">
+          <i class="fas fa-shield-alt text-emerald-400 w-4"></i><span>Provably Fair Settings</span>
+        </button>
+        <button class="w-full px-3.5 py-3 bg-[#17181c] hover:bg-white/10 flex items-center justify-center space-x-2 text-white font-bold" onclick="exitAviatorToHome()">
+          <i class="fas fa-home text-gray-400"></i><span>Home</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- FLIGHT STAGE -->
+    <div class="relative h-64 sm:h-72 bg-[#08090c] overflow-hidden border-b border-white/10" id="av-stage-container">
+      <div class="absolute inset-0 aviator-rays rays-animate pointer-events-none"></div>
+      <div class="absolute inset-0 opacity-15 pointer-events-none" style="background-image: radial-gradient(#ffffff 1px, transparent 1px); background-size: 24px 24px;"></div>
+
+      <!-- WAITING STATE -->
+      <div class="hidden absolute inset-0 flex flex-col items-center justify-center z-20 bg-black/65 backdrop-blur-[2px]" id="av-waiting-box">
+        <div class="relative w-14 h-14 flex items-center justify-center mb-2">
+          <svg class="w-14 h-14 -rotate-90" viewBox="0 0 36 36">
+            <path class="text-white/15" stroke-width="3" stroke="currentColor" fill="none" d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" />
+            <path id="av-wait-ring" class="text-[#e11d48] transition-all duration-75" stroke-dasharray="100, 100" stroke-width="3" stroke-linecap="round" stroke="currentColor" fill="none" d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" />
+          </svg>
+          <i class="fas fa-plane text-[#e11d48] text-sm absolute"></i>
+        </div>
+        <p class="text-xs font-extrabold text-gray-200 uppercase tracking-[0.18em]">WAITING FOR NEXT ROUND</p>
+        <div class="w-36 h-1.5 bg-white/10 rounded-full overflow-hidden mt-2">
+          <div id="av-wait-bar" class="h-full bg-[#e11d48] rounded-full transition-all duration-75" style="width: 100%;"></div>
+        </div>
+      </div>
+
+      <!-- FLIGHT STATE -->
+      <div class="w-full h-full relative" id="av-flight-box">
+        <svg class="w-full h-full absolute inset-0 pointer-events-none" id="av-curve-svg" viewBox="0 0 400 260" preserveAspectRatio="none">
+          <defs>
+            <linearGradient id="avAreaGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#e11d48" stop-opacity="0.45"/>
+              <stop offset="100%" stop-color="#e11d48" stop-opacity="0.02"/>
+            </linearGradient>
+          </defs>
+          <path d="M 0 260 Q 0 260 0 260 L 0 260 Z" fill="url(#avAreaGrad)" id="av-curve-area"></path>
+          <path d="M 0 260 Q 0 260 0 260" fill="none" id="av-curve-line" stroke="#e11d48" stroke-linecap="round" stroke-width="4"></path>
+        </svg>
+
+        <!-- RED AVIATOR PLANE -->
+        <div class="absolute z-20 pointer-events-none" id="av-plane" style="left: 4%; top: 88%; transform: translate(-25%, -65%) rotate(-6deg);">
+          <div class="relative">
+            <div class="absolute -inset-2 bg-rose-500/25 blur-md rounded-full"></div>
+            <svg width="74" height="36" viewBox="0 0 120 60" fill="none" xmlns="http://www.w3.org/2000/svg" class="drop-shadow-[0_6px_12px_rgba(225,29,72,0.65)]">
+              <path d="M12 28 L4 10 L22 10 L28 28 Z" fill="#be123c"/>
+              <path d="M8 29 L2 24 L18 24 Z" fill="#fda4af"/>
+              <path d="M14 30 C14 23, 35 20, 75 21 C95 22, 106 26, 108 31 C106 36, 92 39, 70 39 C35 39, 14 35, 14 30 Z" fill="#e11d48"/>
+              <path d="M22 30 L96 30" stroke="#ffffff" stroke-width="2" stroke-linecap="round" opacity="0.85"/>
+              <path d="M56 21 C64 16, 76 17, 82 22 Z" fill="#1e293b" stroke="#fda4af" stroke-width="1.2"/>
+              <path d="M48 16 L84 16 L80 20 L45 20 Z" fill="#f43f5e"/>
+              <path d="M44 34 L82 34 L76 41 L40 41 Z" fill="#9f1239"/>
+              <line x1="72" y1="39" x2="76" y2="48" stroke="#cbd5e1" stroke-width="2"/>
+              <circle cx="76" cy="49" r="3.5" fill="#0f172a" stroke="#94a3b8" stroke-width="1.5"/>
+              <ellipse cx="109" cy="31" rx="3" ry="4" fill="#ffffff"/>
+              <rect x="112" y="13" width="3" height="36" rx="1.5" fill="#e2e8f0" class="propeller-spin"/>
+            </svg>
+          </div>
+        </div>
+
+        <!-- MULTIPLIER READOUT -->
+        <div class="absolute inset-0 flex flex-col items-center justify-center z-10 pointer-events-none">
+          <span class="text-5xl sm:text-6xl font-black text-white tracking-tight drop-shadow-[0_4px_20px_rgba(0,0,0,0.9)]" id="av-mult-display">1.00x</span>
+        </div>
+      </div>
+
+      <!-- FLEW AWAY STATE -->
+      <div class="hidden absolute inset-0 flex flex-col items-center justify-center z-20 bg-black/65" id="av-flewaway-box">
+        <p class="text-xs sm:text-sm font-extrabold text-gray-300 uppercase tracking-[0.22em] mb-1">FLEW AWAY!</p>
+        <span class="text-5xl sm:text-6xl font-black text-[#e11d48] drop-shadow-[0_0_25px_rgba(225,29,72,0.65)]" id="av-flew-mult">1.15x</span>
+      </div>
+
+      <!-- ONLINE BADGE -->
+      <div class="absolute top-2.5 right-2.5 bg-[#181a20]/90 border border-white/10 rounded-full px-2.5 py-1 flex items-center space-x-1.5 z-20 text-[11px] font-bold">
+        <span class="w-2 h-2 rounded-full bg-[#22c55e] animate-pulse"></span>
+        <span class="text-gray-200" id="av-online-count">2,314</span>
+      </div>
+    </div>
+
+    <!-- BETTING CONTROLS -->
+    <div class="p-2.5 space-y-2.5 bg-[#121316]">
+
+      <!-- BET PANEL 1 -->
+      <div class="bg-[#1b1c20] rounded-2xl p-3 border border-white/10 space-y-2.5">
+        <div class="flex justify-center">
+          <div class="bg-[#101114] p-0.5 rounded-full flex text-[11px] font-bold border border-white/10">
+            <button class="bg-[#2c2f36] text-white px-6 py-1 rounded-full transition" id="av-mode-bet-1" onclick="setAvMode(1, 'bet')">Bet</button>
+            <button class="text-gray-400 px-6 py-1 rounded-full transition" id="av-mode-auto-1" onclick="setAvMode(1, 'auto')">Auto</button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-12 gap-2.5 items-center">
+          <div class="col-span-5 space-y-1.5">
+            <div class="bg-[#101114] border border-white/15 rounded-full px-2.5 py-1 flex items-center justify-between">
+              <button class="w-6 h-6 rounded-full bg-[#262930] hover:bg-[#323640] text-gray-200 text-sm font-bold flex items-center justify-center" onclick="stepAvAmt(1, -20)">-</button>
+              <input class="w-full text-center bg-transparent text-sm font-extrabold text-white outline-none" id="av-amt-1" min="20" step="10" type="number" value="100.00" oninput="syncAvBetButtonLabel(1)"/>
+              <button class="w-6 h-6 rounded-full bg-[#262930] hover:bg-[#323640] text-gray-200 text-sm font-bold flex items-center justify-center" onclick="stepAvAmt(1, 20)">+</button>
+            </div>
+            <div class="grid grid-cols-2 gap-1 text-[11px] font-bold text-gray-300">
+              <button class="bg-[#24262c] hover:bg-[#30333c] py-1 rounded-full" onclick="setAvAmt(1, 100)">100</button>
+              <button class="bg-[#24262c] hover:bg-[#30333c] py-1 rounded-full" onclick="setAvAmt(1, 500)">500</button>
+              <button class="bg-[#24262c] hover:bg-[#30333c] py-1 rounded-full" onclick="setAvAmt(1, 1000)">1,000</button>
+              <button class="bg-[#24262c] hover:bg-[#30333c] py-1 rounded-full" onclick="setAvAmt(1, 5000)">5,000</button>
+            </div>
+          </div>
+
+          <div class="col-span-7">
+            <button class="w-full h-20 av-btn-bet rounded-2xl flex flex-col items-center justify-center text-white transition active:scale-[0.98]" id="av-btn-1" onclick="handleAviatorAction(1)">
+              <span class="text-lg font-extrabold tracking-wide leading-tight">Bet</span>
+              <span class="text-xs font-bold text-white/90 mt-0.5" id="av-btn-sub-1">100.00 LKR</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="hidden pt-2 border-t border-white/10 flex items-center justify-between text-xs" id="av-auto-row-1">
+          <label class="flex items-center space-x-2 cursor-pointer">
+            <input type="checkbox" id="av-autobet-1" class="w-4 h-4 accent-[#22c55e]">
+            <span class="text-gray-300 font-semibold">Auto Bet</span>
+          </label>
+          <div class="flex items-center space-x-2">
+            <input type="checkbox" id="av-autocash-en-1" class="w-4 h-4 accent-[#22c55e]">
+            <span class="text-gray-300 font-semibold">Auto Cash Out</span>
+            <div class="bg-[#101114] border border-white/15 rounded-full px-2.5 py-0.5 flex items-center w-20">
+              <input type="number" id="av-autocash-val-1" value="2.00" step="0.10" min="1.05" class="w-full bg-transparent text-white font-extrabold text-right outline-none">
+              <span class="text-gray-400 ml-0.5 font-bold">x</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- BET PANEL 2 -->
+      <div class="bg-[#1b1c20] rounded-2xl p-3 border border-white/10 space-y-2.5" id="av-panel-2">
+        <div class="flex items-center justify-center relative">
+          <div class="bg-[#101114] p-0.5 rounded-full flex text-[11px] font-bold border border-white/10">
+            <button class="bg-[#2c2f36] text-white px-6 py-1 rounded-full transition" id="av-mode-bet-2" onclick="setAvMode(2, 'bet')">Bet</button>
+            <button class="text-gray-400 px-6 py-1 rounded-full transition" id="av-mode-auto-2" onclick="setAvMode(2, 'auto')">Auto</button>
+          </div>
+          <button onclick="toggleSecondPanel()" class="absolute right-1 text-gray-400 hover:text-white text-xs" title="Toggle Panel">
+            <i class="far fa-minus-square"></i>
+          </button>
+        </div>
+
+        <div id="av-panel-2-body" class="grid grid-cols-12 gap-2.5 items-center">
+          <div class="col-span-5 space-y-1.5">
+            <div class="bg-[#101114] border border-white/15 rounded-full px-2.5 py-1 flex items-center justify-between">
+              <button class="w-6 h-6 rounded-full bg-[#262930] hover:bg-[#323640] text-gray-200 text-sm font-bold flex items-center justify-center" onclick="stepAvAmt(2, -20)">-</button>
+              <input class="w-full text-center bg-transparent text-sm font-extrabold text-white outline-none" id="av-amt-2" min="20" step="10" type="number" value="200.00" oninput="syncAvBetButtonLabel(2)"/>
+              <button class="w-6 h-6 rounded-full bg-[#262930] hover:bg-[#323640] text-gray-200 text-sm font-bold flex items-center justify-center" onclick="stepAvAmt(2, 20)">+</button>
+            </div>
+            <div class="grid grid-cols-2 gap-1 text-[11px] font-bold text-gray-300">
+              <button class="bg-[#24262c] hover:bg-[#30333c] py-1 rounded-full" onclick="setAvAmt(2, 100)">100</button>
+              <button class="bg-[#24262c] hover:bg-[#30333c] py-1 rounded-full" onclick="setAvAmt(2, 500)">500</button>
+              <button class="bg-[#24262c] hover:bg-[#30333c] py-1 rounded-full" onclick="setAvAmt(2, 1000)">1,000</button>
+              <button class="bg-[#24262c] hover:bg-[#30333c] py-1 rounded-full" onclick="setAvAmt(2, 5000)">5,000</button>
+            </div>
+          </div>
+
+          <div class="col-span-7">
+            <button class="w-full h-20 av-btn-bet rounded-2xl flex flex-col items-center justify-center text-white transition active:scale-[0.98]" id="av-btn-2" onclick="handleAviatorAction(2)">
+              <span class="text-lg font-extrabold tracking-wide leading-tight">Bet</span>
+              <span class="text-xs font-bold text-white/90 mt-0.5" id="av-btn-sub-2">200.00 LKR</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="hidden pt-2 border-t border-white/10 flex items-center justify-between text-xs" id="av-auto-row-2">
+          <label class="flex items-center space-x-2 cursor-pointer">
+            <input type="checkbox" id="av-autobet-2" class="w-4 h-4 accent-[#22c55e]">
+            <span class="text-gray-300 font-semibold">Auto Bet</span>
+          </label>
+          <div class="flex items-center space-x-2">
+            <input type="checkbox" id="av-autocash-en-2" class="w-4 h-4 accent-[#22c55e]">
+            <span class="text-gray-300 font-semibold">Auto Cash Out</span>
+            <div class="bg-[#101114] border border-white/15 rounded-full px-2.5 py-0.5 flex items-center w-20">
+              <input type="number" id="av-autocash-val-2" value="1.50" step="0.10" min="1.05" class="w-full bg-transparent text-white font-extrabold text-right outline-none">
+              <span class="text-gray-400 ml-0.5 font-bold">x</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- LIVE BOARD WITH TABS -->
+      <div class="bg-[#1b1c20] rounded-2xl p-3 border border-white/10 space-y-2.5">
+        <div class="flex justify-center">
+          <div class="bg-[#101114] p-0.5 rounded-full grid grid-cols-3 w-full max-w-xs text-[11px] font-bold border border-white/10">
+            <button id="av-tab-all" onclick="switchLiveTab('all')" class="bg-[#2c2f36] text-white py-1 rounded-full transition">All Bets</button>
+            <button id="av-tab-prev" onclick="switchLiveTab('prev')" class="text-gray-400 py-1 rounded-full transition">Previous</button>
+            <button id="av-tab-top" onclick="switchLiveTab('top')" class="text-gray-400 py-1 rounded-full transition">Top</button>
+          </div>
+        </div>
+
+        <div class="flex items-center justify-between text-xs px-1">
+          <div>
+            <span class="font-extrabold text-white block" id="av-round-bets-count">412 Bets</span>
+            <span class="text-[10px] text-gray-400">Live Round</span>
+          </div>
+          <div class="text-right">
+            <span class="font-extrabold text-[#22c55e] text-sm block leading-none" id="av-total-win-lkr">0.00</span>
+            <span class="text-[10px] text-gray-400">Total win LKR</span>
+          </div>
+        </div>
+
+        <div class="w-full h-1.5 bg-black rounded-full overflow-hidden">
+          <div id="av-win-progress" class="w-1/12 h-full bg-[#22c55e] rounded-full transition-all duration-300"></div>
+        </div>
+
+        <div class="grid grid-cols-4 text-[10px] text-gray-400 font-bold px-2 pt-0.5">
+          <span>User</span>
+          <span class="text-right">Bet LKR</span>
+          <span class="text-center">X</span>
+          <span class="text-right">Cash out LKR</span>
+        </div>
+
+        <div id="av-live-feed" class="space-y-1 max-h-52 overflow-y-auto hide-scrollbar text-[11px]"></div>
+      </div>
+
+    </div>
+  </div>
+</section>
+
+<!-- MY BET HISTORY MODAL -->
+<div class="hidden fixed inset-0 bg-black/80 z-[75] flex items-center justify-center p-4 backdrop-blur-sm" id="aviator-history-modal">
+  <div class="bg-[#1b1c20] text-white rounded-2xl max-w-md w-full overflow-hidden shadow-2xl border border-white/15">
+    <div class="bg-[#121316] px-4 py-3 flex justify-between items-center border-b border-white/10">
+      <h3 class="text-sm font-extrabold flex items-center"><i class="fas fa-history text-[#e11d48] mr-2"></i>My Bet History</h3>
+      <button class="text-gray-400 hover:text-white" onclick="document.getElementById('aviator-history-modal').classList.add('hidden')"><i class="fas fa-times"></i></button>
+    </div>
+    <div class="p-4 max-h-80 overflow-y-auto space-y-2 text-xs" id="av-history-body"></div>
+  </div>
+</div>
+
+<!-- PROVABLY FAIR MODAL -->
+<div class="hidden fixed inset-0 bg-black/80 z-[75] flex items-center justify-center p-4 backdrop-blur-sm" id="aviator-fair-modal">
+  <div class="bg-[#1b1c20] text-white rounded-2xl max-w-md w-full overflow-hidden shadow-2xl border border-white/15">
+    <div class="bg-[#121316] px-4 py-3 flex justify-between items-center border-b border-white/10">
+      <h3 class="text-sm font-extrabold flex items-center"><i class="fas fa-shield-alt text-emerald-400 mr-2"></i>Provably Fair</h3>
+      <button class="text-gray-400 hover:text-white" onclick="document.getElementById('aviator-fair-modal').classList.add('hidden')"><i class="fas fa-times"></i></button>
+    </div>
+    <div class="p-4 space-y-3 text-xs text-gray-300">
+      <p>Commit hash is generated before the round starts. Server seed is revealed once the round ends.</p>
+      <div class="bg-[#101114] p-2.5 rounded-lg border border-white/10 space-y-2">
+        <div>
+          <span class="text-[10px] text-gray-400 block">Current Round Hash (SHA-256):</span>
+          <code id="av-round-hash" class="text-[10px] text-emerald-400 break-all">Waiting for server...</code>
+        </div>
+        <div>
+          <span class="text-[10px] text-gray-400 block">Revealed Server Seed (Post-Round):</span>
+          <code id="av-revealed-seed" class="text-[10px] text-amber-300 break-all">Hidden until round ends</code>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  const WORKER_URL = 'https://aviator.sathsaratechnic2006.workers.dev';
+
+  let myAviatorHistory = JSON.parse(localStorage.getItem('av_worker_history')) || [];
+  let currentUser = { id: "Player_9482", balance: 10000.00 };
+
+  let avPhase = 'waiting';
+  let avMult = 1.00;
+  let avCrashAt = 1.50;
+  let currentRoundId = null;
+  let settledRoundId = null;
+  let syncInterval = null;
+  let avBets = { 1: null, 2: null };
+  let liveSimulatedPlayers = [];
+  let previousRoundPlayers = [];
+  let topBigWins = [
+    { name: 'd***8', bet: 2500, mult: 18.40, win: 46000 },
+    { name: 's***3', bet: 1000, mult: 12.65, win: 12650 },
+    { name: 'k***1', bet: 5000, mult: 6.20, win: 31000 }
+  ];
+  let activeLiveTab = 'all';
+  let roundTotalWin = 0;
+  let historyLog = [1.18, 3.45, 1.09, 14.20, 2.41, 1.44, 1.27];
+
+  const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  function playAvSound(type) {
+    if (!document.getElementById('av-sound-toggle')?.checked) return;
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    const now = audioCtx.currentTime;
+
+    if (type === 'takeoff') {
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(140, now);
+      osc.frequency.exponentialRampToValueAtTime(340, now + 0.35);
+      gain.gain.setValueAtTime(0.08, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
+      osc.start(now); osc.stop(now + 0.35);
+    } else if (type === 'cashout') {
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(587.33, now);
+      osc.frequency.setValueAtTime(880, now + 0.08);
+      gain.gain.setValueAtTime(0.12, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+      osc.start(now); osc.stop(now + 0.28);
+    } else if (type === 'flewaway') {
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(260, now);
+      osc.frequency.exponentialRampToValueAtTime(75, now + 0.45);
+      gain.gain.setValueAtTime(0.09, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
+      osc.start(now); osc.stop(now + 0.45);
+    }
+  }
+
+  function getTierClass(val) {
+    if (val >= 10) return 'tier-pink';
+    if (val >= 2) return 'tier-purple';
+    return 'tier-blue';
+  }
+
+  function updateBalancesUI() {
+    const formatted = Number(currentUser.balance).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    document.getElementById('aviator-top-bal').textContent = formatted;
+    document.getElementById('demo-balance').textContent = formatted + ' LKR';
+  }
+
+  function openAviatorGame() {
+    stopSync();
+    document.getElementById('demo-home').classList.add('hidden');
+    document.getElementById('screen-aviator').classList.remove('hidden');
+    updateBalancesUI();
+    renderHistoryDrawer();
+
+    document.getElementById('aviator-splash-spribe').classList.remove('hidden');
+    document.getElementById('aviator-splash-connection').classList.add('hidden');
+    document.getElementById('aviator-active-ui').classList.add('hidden');
+
+    setTimeout(() => {
+      document.getElementById('aviator-splash-spribe').classList.add('hidden');
+      document.getElementById('aviator-splash-connection').classList.remove('hidden');
+      setTimeout(() => {
+        document.getElementById('aviator-splash-connection').classList.add('hidden');
+        document.getElementById('aviator-active-ui').classList.remove('hidden');
+        startSync();
+      }, 600);
+    }, 800);
+  }
+
+  function exitAviatorToHome() {
+    stopSync();
+    document.getElementById('screen-aviator').classList.add('hidden');
+    document.getElementById('demo-home').classList.remove('hidden');
+  }
+
+  function startSync() {
+    stopSync();
+    pollServerRound();
+    syncInterval = setInterval(pollServerRound, 120);
+  }
+
+  function stopSync() {
+    if (syncInterval) {
+      clearInterval(syncInterval);
+      syncInterval = null;
+    }
+  }
+
+  async function pollServerRound() {
+    try {
+      const res = await fetch(`${WORKER_URL}/api/round/state`, { cache: 'no-store' });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const data = await res.json();
+
+      const syncEl = document.getElementById('av-sync-status');
+      if (syncEl) {
+        syncEl.className = 'text-[10px] text-emerald-400';
+        syncEl.innerText = '● Worker Synced';
+      }
+
+      if (data.commitHash) {
+        document.getElementById('av-round-hash').innerText = data.commitHash;
+      }
+
+      // New round started
+      if (data.roundId && data.roundId !== currentRoundId) {
+        currentRoundId = data.roundId;
+        if (data.phase === 'waiting') {
+          onEnterWaiting(data);
+        }
+      }
+
+      if (data.phase === 'waiting') {
+        if (avPhase !== 'waiting') onEnterWaiting(data);
+        const totalWait = 4500;
+        const pct = Math.max(0, Math.min(100, ((Number(data.waitRemainingMs) || 0) / totalWait) * 100));
+        document.getElementById('av-wait-bar').style.width = pct + '%';
+        document.getElementById('av-wait-ring').setAttribute('stroke-dasharray', `${pct}, 100`);
+      } else if (data.phase === 'flying') {
+        if (avPhase !== 'flying') onEnterFlying(data);
+        const elapsedSec = Math.max(0, ((Number(data.serverTime) || Date.now()) - (Number(data.flightStartAt) || Date.now())) / 1000);
+        avMult = Math.max(1.00, Number(data.multiplier) || 1.00);
+        updateFlightVisuals(elapsedSec, avMult);
+
+        [1, 2].forEach(box => {
+          const b = avBets[box];
+          if (b && b.status === 'active') {
+            const autoEn = document.getElementById(`av-autocash-en-${box}`)?.checked;
+            const autoVal = parseFloat(document.getElementById(`av-autocash-val-${box}`)?.value) || 2.00;
+            if (autoEn && avMult >= autoVal) cashOutBet(box, autoVal);
+            else renderAvBoxButton(box);
+          }
+        });
+
+        updateSimulatedCashouts(avMult);
+      } else if (data.phase === 'crashed') {
+        if (avPhase !== 'crashed') {
+          avCrashAt = Number(data.crashPoint) || avMult;
+          onEnterCrashed(data);
+        }
+      }
+    } catch (err) {
+      const syncEl = document.getElementById('av-sync-status');
+      if (syncEl) {
+        syncEl.className = 'text-[10px] text-amber-400';
+        syncEl.innerText = '● Reconnecting...';
+      }
+    }
+  }
+
+  function onEnterWaiting(data) {
+    if (liveSimulatedPlayers.length > 0) previousRoundPlayers = [...liveSimulatedPlayers];
+    avPhase = 'waiting';
+    avMult = 1.00;
+    roundTotalWin = 0;
+
+    document.getElementById('av-revealed-seed').innerText = data.previousReveal
+      ? `Prev (${data.previousReveal.roundId}): ${data.previousReveal.serverSeed} [${Number(data.previousReveal.crashPoint).toFixed(2)}x]`
+      : 'Hidden until round ends';
+
+    document.getElementById('av-flewaway-box').classList.add('hidden');
+    document.getElementById('av-flight-box').classList.add('hidden');
+    document.getElementById('av-waiting-box').classList.remove('hidden');
+
+    document.getElementById('av-plane').style.transition = 'none';
+    document.getElementById('av-plane').style.left = '4%';
+    document.getElementById('av-plane').style.top = '88%';
+    document.getElementById('av-plane').style.transform = 'translate(-25%, -65%) rotate(-6deg)';
+    document.getElementById('av-curve-line').setAttribute('d', 'M 0 260 Q 0 260 0 260');
+    document.getElementById('av-curve-area').setAttribute('d', 'M 0 260 Q 0 260 0 260 L 0 260 Z');
+
+    [1, 2].forEach(box => {
+      if (!avBets[box] && document.getElementById(`av-autobet-${box}`)?.checked) {
+        placeQueuedBet(box);
+      }
+      renderAvBoxButton(box);
+    });
+
+    generateSimulatedRoundBets();
+  }
+
+  function onEnterFlying() {
+    avPhase = 'flying';
+    playAvSound('takeoff');
+    document.getElementById('av-waiting-box').classList.add('hidden');
+    document.getElementById('av-flewaway-box').classList.add('hidden');
+    document.getElementById('av-flight-box').classList.remove('hidden');
+
+    [1, 2].forEach(box => {
+      if (avBets[box] && avBets[box].status === 'queued') avBets[box].status = 'active';
+      renderAvBoxButton(box);
+    });
+  }
+
+  function updateFlightVisuals(elapsedSec, mult) {
+    const multEl = document.getElementById('av-mult-display');
+    multEl.innerText = mult.toFixed(2) + 'x';
+    multEl.className = `text-5xl sm:text-6xl font-black tracking-tight drop-shadow-[0_4px_20px_rgba(0,0,0,0.9)] ${
+      mult >= 10 ? 'text-[#f472b6]' : mult >= 2 ? 'text-[#c084fc]' : 'text-white'
+    }`;
+
+    const t = Math.min(1, elapsedSec / 7.5);
+    const endX = 16 + t * 315;
+    const endY = 230 - Math.pow(t, 1.35) * 175;
+    const ctrlX = endX * 0.55;
+    const ctrlY = 250;
+
+    document.getElementById('av-curve-line').setAttribute('d', `M 0 260 Q ${ctrlX} ${ctrlY} ${endX} ${endY}`);
+    document.getElementById('av-curve-area').setAttribute('d', `M 0 260 Q ${ctrlX} ${ctrlY} ${endX} ${endY} L ${endX} 260 Z`);
+
+    const hoverY = t >= 1 ? Math.sin(elapsedSec * 4) * 1.8 : 0;
+    const planeEl = document.getElementById('av-plane');
+    planeEl.style.left = ((endX / 400) * 100) + '%';
+    planeEl.style.top = ((endY / 260) * 100 + hoverY) + '%';
+    planeEl.style.transform = `translate(-25%, -65%) rotate(${-6 - Math.min(16, t * 16)}deg)`;
+  }
+
+  function onEnterCrashed(data) {
+    avPhase = 'crashed';
+    playAvSound('flewaway');
+
+    if (data.serverSeed) {
+      document.getElementById('av-revealed-seed').innerText = `${data.serverSeed} (Crash: ${avCrashAt.toFixed(2)}x)`;
+    }
+
+    const planeEl = document.getElementById('av-plane');
+    planeEl.style.transition = 'all 0.35s ease-in';
+    planeEl.style.left = '115%';
+    planeEl.style.top = '-15%';
+
+    document.getElementById('av-flew-mult').innerText = avCrashAt.toFixed(2) + 'x';
+    document.getElementById('av-flewaway-box').classList.remove('hidden');
+
+    if (settledRoundId !== currentRoundId) {
+      settledRoundId = currentRoundId;
+      historyLog.unshift(avCrashAt);
+      if (historyLog.length > 30) historyLog.pop();
+      renderHistoryDrawer();
+
+      const chips = document.getElementById('aviator-history-chips');
+      const chip = document.createElement('span');
+      chip.className = `px-2.5 py-0.5 rounded-full text-[11px] font-bold shrink-0 ${getTierClass(avCrashAt)}`;
+      chip.innerText = avCrashAt.toFixed(2) + 'x';
+      chips.prepend(chip);
+      if (chips.children.length > 25) chips.lastChild.remove();
+
+      [1, 2].forEach(box => {
+        const b = avBets[box];
+        if (b && b.status === 'active') {
+          recordAviatorHistory(b.amount, 0, avCrashAt.toFixed(2) + 'x (Flew Away)');
+          avBets[box] = null;
+        }
+        renderAvBoxButton(box);
+      });
+    }
+  }
+
+  function toggleAviatorMenu() {
+    document.getElementById('aviator-dropdown-menu').classList.toggle('hidden');
+  }
+
+  function toggleHistoryExpand() {
+    document.getElementById('av-history-drawer').classList.toggle('hidden');
+  }
+
+  function renderHistoryDrawer() {
+    const grid = document.getElementById('av-history-grid');
+    grid.innerHTML = historyLog.map(v => `<span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold ${getTierClass(v)}">${v.toFixed(2)}x</span>`).join('');
+  }
+
+  function toggleSecondPanel() {
+    const body = document.getElementById('av-panel-2-body');
+    const autoRow = document.getElementById('av-auto-row-2');
+    body.classList.toggle('hidden');
+    if (body.classList.contains('hidden')) autoRow.classList.add('hidden');
+  }
+
+  function setAvMode(box, mode) {
+    const betBtn = document.getElementById(`av-mode-bet-${box}`);
+    const autoBtn = document.getElementById(`av-mode-auto-${box}`);
+    const autoRow = document.getElementById(`av-auto-row-${box}`);
+    if (mode === 'bet') {
+      betBtn.className = 'bg-[#2c2f36] text-white px-6 py-1 rounded-full transition';
+      autoBtn.className = 'text-gray-400 px-6 py-1 rounded-full transition';
+      autoRow.classList.add('hidden');
+    } else {
+      autoBtn.className = 'bg-[#2c2f36] text-white px-6 py-1 rounded-full transition';
+      betBtn.className = 'text-gray-400 px-6 py-1 rounded-full transition';
+      autoRow.classList.remove('hidden');
+    }
+  }
+
+  function stepAvAmt(box, delta) {
+    if (avBets[box]) return;
+    const inp = document.getElementById(`av-amt-${box}`);
+    inp.value = Math.max(20, (parseFloat(inp.value) || 20) + delta).toFixed(2);
+    syncAvBetButtonLabel(box);
+  }
+
+  function setAvAmt(box, val) {
+    if (avBets[box]) return;
+    document.getElementById(`av-amt-${box}`).value = parseFloat(val).toFixed(2);
+    syncAvBetButtonLabel(box);
+  }
+
+  function syncAvBetButtonLabel(box) {
+    if (!avBets[box]) {
+      const amt = parseFloat(document.getElementById(`av-amt-${box}`).value) || 20;
+      document.getElementById(`av-btn-sub-${box}`).innerText = `${amt.toFixed(2)} LKR`;
+    }
+  }
+
+  function switchLiveTab(tab) {
+    activeLiveTab = tab;
+    ['all', 'prev', 'top'].forEach(t => {
+      const el = document.getElementById(`av-tab-${t}`);
+      el.className = t === tab
+        ? 'bg-[#2c2f36] text-white py-1 rounded-full transition'
+        : 'text-gray-400 py-1 rounded-full transition';
+    });
+    renderLiveFeed();
+  }
+
+  function placeQueuedBet(box) {
+    const amt = parseFloat(document.getElementById(`av-amt-${box}`).value);
+    if (isNaN(amt) || amt < 20) return;
+    if (currentUser.balance < amt) {
+      if (document.getElementById(`av-autobet-${box}`)) document.getElementById(`av-autobet-${box}`).checked = false;
+      showWinToast('Insufficient balance!', true);
+      return;
+    }
+    currentUser.balance = parseFloat((currentUser.balance - amt).toFixed(2));
+    updateBalancesUI();
+    avBets[box] = { amount: amt, status: 'queued' };
+    renderAvBoxButton(box);
+  }
+
+  async function cashOutBet(box, multUsed) {
+    const b = avBets[box];
+    if (!b || b.status !== 'active') return;
+
+    let finalMult = multUsed;
+    let winAmt = parseFloat((b.amount * finalMult).toFixed(2));
+
+    try {
+      const res = await fetch(`${WORKER_URL}/api/round/cashout`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ betAmount: b.amount })
+      });
+      const verified = await res.json();
+      if (verified && verified.ok && verified.multiplier) {
+        finalMult = Number(verified.multiplier);
+        winAmt = parseFloat((b.amount * finalMult).toFixed(2));
+      }
+    } catch (_) {}
+
+    currentUser.balance = parseFloat((currentUser.balance + winAmt).toFixed(2));
+    updateBalancesUI();
+    playAvSound('cashout');
+
+    if (winAmt >= 5000) {
+      topBigWins.unshift({ name: currentUser.id, bet: b.amount, mult: finalMult, win: winAmt });
+      topBigWins = topBigWins.slice(0, 10);
+    }
+
+    showWinToast(`Cashed out ${finalMult.toFixed(2)}x • +${winAmt.toLocaleString('en-US', { minimumFractionDigits: 2 })} LKR`);
+    recordAviatorHistory(b.amount, winAmt, finalMult.toFixed(2) + 'x');
+    avBets[box] = null;
+    renderAvBoxButton(box);
+  }
+
+  function handleAviatorAction(box) {
+    const b = avBets[box];
+    if (b && b.status === 'active' && avPhase === 'flying') { cashOutBet(box, avMult); return; }
+    if (b && b.status === 'queued') {
+      currentUser.balance = parseFloat((currentUser.balance + b.amount).toFixed(2));
+      updateBalancesUI();
+      avBets[box] = null;
+      renderAvBoxButton(box);
+      return;
+    }
+    placeQueuedBet(box);
+  }
+
+  function renderAvBoxButton(box) {
+    const btn = document.getElementById(`av-btn-${box}`);
+    const sub = document.getElementById(`av-btn-sub-${box}`);
+    const titleSpan = btn.querySelector('span:first-child');
+    const b = avBets[box];
+
+    if (b && b.status === 'active' && avPhase === 'flying') {
+      btn.className = 'w-full h-20 av-btn-cashout rounded-2xl flex flex-col items-center justify-center text-white transition active:scale-[0.98]';
+      titleSpan.innerText = 'Cash Out';
+      sub.innerText = `${(b.amount * avMult).toFixed(2)} LKR`;
+    } else if (b && b.status === 'queued') {
+      btn.className = 'w-full h-20 av-btn-cancel rounded-2xl flex flex-col items-center justify-center text-white transition active:scale-[0.98]';
+      titleSpan.innerText = 'Cancel';
+      sub.innerText = avPhase === 'waiting' ? `${b.amount.toFixed(2)} LKR` : 'Waiting for next round';
+    } else {
+      const amt = parseFloat(document.getElementById(`av-amt-${box}`).value) || 20;
+      btn.className = 'w-full h-20 av-btn-bet rounded-2xl flex flex-col items-center justify-center text-white transition active:scale-[0.98]';
+      titleSpan.innerText = 'Bet';
+      sub.innerText = `${amt.toFixed(2)} LKR`;
+    }
+  }
+
+  function showWinToast(text, isError = false) {
+    const container = document.getElementById('av-toast-container');
+    const el = document.createElement('div');
+    el.className = `win-toast px-4 py-2 rounded-full text-xs font-extrabold text-center shadow-xl border ${
+      isError ? 'bg-rose-950/95 border-rose-500 text-rose-200' : 'bg-[#14532d]/95 border-[#4ade80] text-white'
+    }`;
+    el.innerText = text;
+    container.appendChild(el);
+    setTimeout(() => el.remove(), 2550);
+  }
+
+  const fakeNames = ['k***2', 's***a', 'n***9', 'd***k', 'r***1', 'm***7', 'p***4', 't***8', 'c***5', 'h***3', 'v***6', 'l***0'];
+  function generateSimulatedRoundBets() {
+    liveSimulatedPlayers = [];
+    const totalCount = 320 + Math.floor(Math.random() * 190);
+    document.getElementById('av-round-bets-count').innerText = `${totalCount} Bets`;
+    document.getElementById('av-total-win-lkr').innerText = '0.00';
+    document.getElementById('av-win-progress').style.width = '5%';
+
+    for (let i = 0; i < 14; i++) {
+      const name = fakeNames[Math.floor(Math.random() * fakeNames.length)];
+      const bet = [100, 200, 500, 1000, 2000, 5000][Math.floor(Math.random() * 6)];
+      const target = parseFloat((1.12 + Math.random() * 4.2).toFixed(2));
+      liveSimulatedPlayers.push({ name, bet, target, cashed: false, win: 0 });
+    }
+    renderLiveFeed();
+  }
+
+  function updateSimulatedCashouts(currentMult) {
+    let changed = false;
+    let cashedCount = 0;
+    liveSimulatedPlayers.forEach(p => {
+      if (!p.cashed && currentMult >= p.target) {
+        p.cashed = true;
+        p.win = parseFloat((p.bet * p.target).toFixed(2));
+        roundTotalWin += p.win;
+        changed = true;
+      }
+      if (p.cashed) cashedCount++;
+    });
+    if (changed) {
+      document.getElementById('av-total-win-lkr').innerText = roundTotalWin.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      document.getElementById('av-win-progress').style.width = Math.min(100, (cashedCount / liveSimulatedPlayers.length) * 100) + '%';
+      if (activeLiveTab === 'all') renderLiveFeed();
+    }
+  }
+
+  function renderLiveFeed() {
+    const feed = document.getElementById('av-live-feed');
+    let rows = [];
+    if (activeLiveTab === 'all') rows = liveSimulatedPlayers;
+    else if (activeLiveTab === 'prev') rows = previousRoundPlayers.filter(p => p.cashed);
+    else rows = topBigWins;
+
+    if (!rows || rows.length === 0) {
+      feed.innerHTML = '<div class="text-center text-gray-500 py-4">No records yet</div>';
+      return;
+    }
+
+    feed.innerHTML = rows.map(p => {
+      const isWon = p.cashed !== undefined ? p.cashed : true;
+      const multVal = p.target || p.mult || 1.00;
+      const winVal = p.win || 0;
+      return `
+        <div class="grid grid-cols-4 items-center px-2.5 py-1.5 rounded-lg ${isWon ? 'bg-[#14532d]/30 border border-[#22c55e]/25' : 'bg-[#131417]'}">
+          <span class="font-bold text-gray-300">${p.name}</span>
+          <span class="text-right font-semibold text-gray-200">${Number(p.bet).toFixed(2)}</span>
+          <span class="text-center">${isWon ? `<span class="px-2 py-0.5 rounded-full font-extrabold text-[10px] ${getTierClass(multVal)}">${Number(multVal).toFixed(2)}x</span>` : '-'}</span>
+          <span class="text-right font-extrabold ${isWon ? 'text-[#22c55e]' : 'text-gray-500'}">${isWon ? Number(winVal).toFixed(2) : '-'}</span>
+        </div>
+      `;
+    }).join('');
+  }
+
+  function recordAviatorHistory(betAmt, winAmt, multLabel) {
+    myAviatorHistory.unshift({
+      time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+      bet: betAmt.toFixed(2),
+      win: winAmt.toFixed(2),
+      mult: multLabel,
+      won: winAmt > 0
+    });
+    if (myAviatorHistory.length > 40) myAviatorHistory.pop();
+    localStorage.setItem('av_worker_history', JSON.stringify(myAviatorHistory));
+  }
+
+  function openAviatorHistoryModal() {
+    const body = document.getElementById('av-history-body');
+    if (myAviatorHistory.length === 0) {
+      body.innerHTML = '<p class="text-gray-400 text-center py-6">No bets placed yet.</p>';
+    } else {
+      body.innerHTML = myAviatorHistory.map(item => `
+        <div class="bg-[#25272d] rounded-xl p-3 flex justify-between items-center border border-white/10">
+          <div>
+            <span class="font-extrabold text-white block">Bet: ${item.bet} LKR</span>
+            <span class="text-[11px] text-gray-400">${item.time} • ${item.mult}</span>
+          </div>
+          <span class="font-extrabold text-sm ${item.won ? 'text-[#22c55e]' : 'text-rose-400'}">
+            ${item.won ? '+' + item.win + ' LKR' : '0.00 LKR'}
+          </span>
+        </div>
+      `).join('');
+    }
+    document.getElementById('aviator-history-modal').classList.remove('hidden');
+  }
+
+  function openProvablyFairModal() {
+    document.getElementById('aviator-fair-modal').classList.remove('hidden');
+  }
+
+  document.addEventListener('DOMContentLoaded', updateBalancesUI);
+</script>
+</body>
+</html>
